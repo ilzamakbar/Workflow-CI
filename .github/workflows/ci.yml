@@ -1,0 +1,67 @@
+name: MLflow CI — Titanic
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Run actions/checkout@v3
+        uses: actions/checkout@v3
+
+      - name: Set up Python 3.12.7
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12.7"
+
+      - name: Check Env
+        run: |
+          python --version
+          pip --version
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install pandas==2.2.2 numpy==1.26.4 scikit-learn==1.5.1 mlflow==2.19.0 matplotlib==3.9.2 seaborn==0.13.2
+
+      - name: Run mlflow project
+        run: |
+          cd MLProject
+          mlflow run . \
+            --env-manager=local \
+            --experiment-name "Titanic-CI-Workflow" \
+            -P n_estimators=200 \
+            -P max_depth=6 \
+            -P min_samples_split=2 \
+            -P data_path=titanic_preprocessing
+
+      - name: Get latest MLflow run_id
+        run: |
+          cd MLProject
+          python -c "
+          import mlflow
+          client = mlflow.tracking.MlflowClient()
+          exp = client.get_experiment_by_name('Titanic-CI-Workflow')
+          if exp:
+              runs = client.search_runs(exp.experiment_id, order_by=['start_time DESC'], max_results=1)
+              if runs:
+                  print('Latest run_id:', runs[0].info.run_id)
+                  print('Accuracy:', runs[0].data.metrics.get('accuracy', 'N/A'))
+          "
+
+      - name: Install Python dependencies for upload
+        run: pip install mlflow==2.19.0
+
+      - name: Upload artifacts to GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-artifacts-${{ github.run_number }}
+          path: |
+            MLProject/mlruns/
+            MLProject/artifacts_tmp/
+            MLProject/titanic_preprocessing/
+          retention-days: 30
